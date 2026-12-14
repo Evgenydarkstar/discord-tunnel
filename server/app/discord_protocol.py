@@ -1,17 +1,9 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import struct
 from dataclasses import dataclass
-
-DEFAULT_ALLOWED_HOSTS = (
-    "discord.com",
-    "discord.gg",
-    "discord.media",
-    "discordapp.com",
-    "discordapp.net",
-    "discord-attachments-uploads-prd.storage.googleapis.com",
-)
 
 MAX_HOST_LEN = 255
 MAX_WIRE_DATAGRAM = 1150
@@ -36,11 +28,11 @@ class DatagramPacket:
 
 def encode_datagram(packet: DatagramPacket) -> bytes:
     host = packet.host.encode("idna")
-    if not (0 <= packet.flow_id <= 0xFFFFFFFF):
+    if not 0 <= packet.flow_id <= 0xFFFFFFFF:
         raise ProtocolError("flow id out of range")
     if not host or len(host) > MAX_HOST_LEN:
         raise ProtocolError("host is empty or too long")
-    if not (1 <= packet.port <= 65535):
+    if not 1 <= packet.port <= 65535:
         raise ProtocolError("port out of range")
     encoded = b"".join(
         [
@@ -67,12 +59,14 @@ def decode_datagram(data: bytes) -> DatagramPacket:
         host = data[7:end].decode("idna")
     except UnicodeError as exc:
         raise ProtocolError("invalid datagram host encoding") from exc
-    if not (1 <= port <= 65535):
+    if not 1 <= port <= 65535:
         raise ProtocolError("port out of range")
     return DatagramPacket(flow_id, host, port, data[end:])
 
 
-def fragment_datagram(packet: DatagramPacket, *, message_id: int) -> list[DatagramPacket]:
+def fragment_datagram(
+    packet: DatagramPacket, *, message_id: int
+) -> list[DatagramPacket]:
     if len(packet.payload) > MAX_DATAGRAM_PAYLOAD:
         raise ProtocolError("datagram payload too large")
     host_len = len(packet.host.encode("idna"))
@@ -85,6 +79,7 @@ def fragment_datagram(packet: DatagramPacket, *, message_id: int) -> list[Datagr
     count = (len(packet.payload) + chunk_size - 1) // chunk_size
     if not 1 < count <= MAX_FRAGMENT_COUNT:
         raise ProtocolError("too many datagram fragments")
+
     fragments = []
     for index in range(count):
         start = index * chunk_size
@@ -132,20 +127,23 @@ def reassemble_datagram(
     return DatagramPacket(packet.flow_id, packet.host, packet.port, combined)
 
 
-def is_allowed_destination(host: str, allowed_hosts: tuple[str, ...]) -> bool:
-    host = host.strip().rstrip(".").lower()
+def is_allowed_destination(host: str) -> bool:
+    """Validate a target; DNS names must additionally pass _resolve_global."""
+    host = host.removesuffix(".").lower()
     if not host:
         return False
 
     try:
-        return ipaddress.ip_address(host).is_global
+        address = ipaddress.ip_address(host)
+        return address.is_global and not address.is_multicast
     except ValueError:
         pass
 
-    for allowed in allowed_hosts:
-        allowed = allowed.strip().rstrip(".").lower()
-        if not allowed:
-            continue
-        if host == allowed or host.endswith("." + allowed):
-            return True
-    return False
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return False
+    return len(ascii_host) <= 253 and all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in ascii_host.split(".")
+    )

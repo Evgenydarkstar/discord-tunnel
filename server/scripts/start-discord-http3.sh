@@ -3,11 +3,12 @@ set -euo pipefail
 
 RUN_DIR="/data/run/discord-http3"
 RESTART_FLAG="${RUN_DIR}/restart.flag"
+HEARTBEAT="${RUN_DIR}/heartbeat"
 
 mkdir -p "${RUN_DIR}"
 
 while true; do
-  rm -f "${RESTART_FLAG}"
+  rm -f "${RESTART_FLAG}" "${HEARTBEAT}"
   python -m app.discord_http3 &
   RUNTIME_PID=$!
 

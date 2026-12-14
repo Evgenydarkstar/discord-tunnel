@@ -1,4 +1,4 @@
-FROM python:3.13-slim-trixie
+FROM python:3.13-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -6,20 +6,19 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-RUN apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    bash \
-    ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache && apk add --no-cache bash ca-certificates
 
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt
+RUN pip install --only-binary=:all: -r /tmp/requirements.txt \
+    && python -m pip uninstall --yes pip setuptools \
+    && rm -rf /usr/local/lib/python3.13/ensurepip
 
 COPY app/__init__.py /app/app/__init__.py
 COPY app/certs.py /app/app/certs.py
 COPY app/config.py /app/app/config.py
 COPY app/discord_http3.py /app/app/discord_http3.py
 COPY app/discord_protocol.py /app/app/discord_protocol.py
+COPY app/tunnel.py /app/app/tunnel.py
 COPY scripts/start-discord-http3.sh /app/scripts/start-discord-http3.sh
 
 RUN chmod +x /app/scripts/*.sh && \
