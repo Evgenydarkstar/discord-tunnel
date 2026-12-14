@@ -15,12 +15,32 @@ std::filesystem::path current_module_path() {
 }
 
 std::filesystem::path default_discord_root() {
-    wchar_t buffer[MAX_PATH];
+    const auto has_discord = [](const std::filesystem::path& root) {
+        const auto app_dirs = find_discord_app_dirs(root);
+        return std::any_of(app_dirs.begin(), app_dirs.end(), [](const auto& app_dir) {
+            std::error_code ec;
+            return std::filesystem::is_regular_file(app_dir / L"Discord.exe", ec);
+        });
+    };
+
+    wchar_t buffer[MAX_PATH]{};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, buffer))) {
-        const auto base = std::filesystem::path(buffer);
-        const auto discord = base / L"Discord";
-        if (std::filesystem::is_directory(discord)) {
-            return discord;
+        const std::filesystem::path base(buffer);
+        if (base.is_absolute() && has_discord(base / L"Discord")) {
+            return base / L"Discord";
+        }
+    }
+
+    const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    if (size > 0) {
+        std::wstring local_app_data(size, L'\0');
+        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local_app_data.data(), size);
+        if (length > 0 && length < size) {
+            local_app_data.resize(length);
+            const std::filesystem::path base(local_app_data);
+            if (base.is_absolute() && has_discord(base / L"Discord")) {
+                return base / L"Discord";
+            }
         }
     }
     return {};
@@ -32,8 +52,11 @@ std::vector<std::filesystem::path> find_discord_app_dirs(const std::filesystem::
     if (!std::filesystem::is_directory(root, ec)) {
         return results;
     }
-    for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
-        if (!entry.is_directory()) {
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(root, ec); !ec && it != end; it.increment(ec)) {
+        const auto& entry = *it;
+        std::error_code entry_error;
+        if (!entry.is_directory(entry_error)) {
             continue;
         }
         const auto name = entry.path().filename().wstring();

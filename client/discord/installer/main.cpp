@@ -133,7 +133,6 @@ void load_existing_config_into_ui(const std::filesystem::path& root) {
     SetWindowTextW(g_ui.port, std::to_wstring(config->port).c_str());
     SetWindowTextW(g_ui.token, config->token.c_str());
     SetWindowTextW(g_ui.ca_cert, config->ca_cert_path.c_str());
-    SetWindowTextW(g_ui.discord_path, config->discord_root.c_str());
     SendMessageW(g_ui.skip_verify, BM_SETCHECK, config->skip_tls_verify ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
@@ -605,6 +604,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_p
             if (!root.empty()) {
                 SetWindowTextW(g_ui.discord_path, root.wstring().c_str());
                 load_existing_config_into_ui(root);
+            } else {
+                set_status(L"Discord was not found automatically. Use Browse to select its installation folder.");
             }
             return 0;
         }
